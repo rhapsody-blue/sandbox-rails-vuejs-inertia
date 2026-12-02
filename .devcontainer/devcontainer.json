@@ -1,0 +1,28 @@
+{
+  "name": "sandbox-rails-vuejs-inertia",
+  "dockerComposeFile": "../compose.yaml",
+  "service": "app",
+  "runServices": ["app", "postgres"],
+  "workspaceFolder": "/rails",
+  "overrideCommand": false,
+  "shutdownAction": "stopCompose",
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "Shopify.ruby-lsp",
+        "Vue.volar",
+        "dbaeumer.vscode-eslint",
+        "esbenp.prettier-vscode",
+        "bradlc.vscode-tailwindcss"
+      ],
+      "settings": {
+        "rubyLsp.rubyVersionManager": { "identifier": "none" },
+        "eslint.validate": ["javascript", "typescript", "vue"],
+        "[javascript][typescript][vue][json][css]": {
+          "editor.defaultFormatter": "esbenp.prettier-vscode"
+        },
+        "tailwindCSS.experimental.configFile": "app/frontend/entrypoints/application.css"
+      }
+    }
+  }
+}

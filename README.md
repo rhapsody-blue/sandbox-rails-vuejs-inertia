@@ -66,6 +66,10 @@ Add a JavaScript package:
 docker compose run --rm app pnpm add <package>
 ```
 
+## Dev Container
+
+Open the repository in VS Code and choose **Dev Containers: Reopen in Container**. It attaches to the `app` service (with `postgres`) and starts the development server as `docker compose up` does; the app is at <http://localhost:3003>. Inside the container, run commands directly (for example `bin/rubocop` or `pnpm lint`). Run the full test suite, including system specs, from the host with `docker compose run --rm test`.
+
 ## Logs
 
 Development and production write JSON lines to standard output, one line per request plus other log entries (SQL at the `debug` level). Follow them with:
@@ -151,6 +155,14 @@ docker compose run --rm app pnpm lint
 docker compose run --rm app pnpm format
 docker compose run --rm app pnpm type-check
 ```
+
+A pre-commit hook (lefthook, `lefthook.yml`) runs RuboCop, ESLint, and Prettier with autofix on the staged files and re-stages the fixes. `docker compose up` installs it. To install it without starting the server:
+
+```sh
+docker compose run --rm --no-deps app git config core.hooksPath .githooks
+```
+
+From the host the hook runs inside the `app` container, so Docker must be running when you commit. Skip it once with `git commit --no-verify`.
 
 Run the security scanners:
 

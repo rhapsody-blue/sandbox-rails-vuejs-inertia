@@ -33,7 +33,10 @@ RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm && \
     ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx && \
     ln -s ../lib/node_modules/corepack/dist/corepack.js /usr/local/bin/corepack && \
     corepack enable pnpm && \
-    corepack prepare pnpm@$PNPM_VERSION --activate
+    corepack prepare pnpm@$PNPM_VERSION --activate && \
+    # pnpm downloads its native binary on first use; do it now so every
+    # `docker compose run` (and the Git hook) does not download it again.
+    pnpm --version
 
 # Gems and node_modules live in named volumes (see compose.yaml) so they survive rebuilds.
 ENV BUNDLE_PATH="/usr/local/bundle"

@@ -1,0 +1,44 @@
+# Git hooks run by lefthook (https://lefthook.dev).
+#
+# The hook entry point is .githooks/pre-commit (git's core.hooksPath, set by
+# bin/setup), which runs `lefthook run pre-commit` inside the app container.
+# Do not run `lefthook install`: it would replace that entry point with
+# lefthook's own script, which needs lefthook on the host.
+#
+# Each job fixes what it can, re-stages the fixed files (stage_fixed), and
+# fails the commit on the rest. Type checking (vue-tsc) and tests are left to
+# bin/ci because they need the whole project, not just the staged files.
+
+# With doublestar, `*` stays within one directory and `**/` spans any depth
+# (lefthook's default matcher lets `*` cross directories).
+glob_matcher: doublestar
+
+pre-commit:
+  jobs:
+    - name: rubocop
+      glob:
+        - "**/*.rb"
+        - "**/*.rake"
+        - "**/*.ru"
+        - "Gemfile"
+        - "Rakefile"
+      # --force-exclusion keeps files excluded in .rubocop.yml excluded.
+      run: bin/rubocop --force-exclusion --autocorrect {staged_files}
+      stage_fixed: true
+
+    - name: eslint
+      glob: "**/*.{js,ts,vue}"
+      # --no-warn-ignored: staged files matched by eslint.config.js's ignores are skipped quietly.
+      run: pnpm exec eslint --fix --no-warn-ignored {staged_files}
+      stage_fixed: true
+
+    # Prettier formats the same files as `pnpm format`: the frontend and the
+    # root JS/TS/JSON files (not YAML, Markdown, or Ruby).
+    - name: prettier
+      glob:
+        - "app/frontend/**/*.{js,ts,vue,css,json}"
+        - "*.{js,ts,json}"
+      exclude:
+        - "pnpm-lock.yaml"
+      run: pnpm exec prettier --write --ignore-unknown {staged_files}
+      stage_fixed: true

@@ -28,7 +28,7 @@ services:
       - "3003:3000"
       - "3036:3036"
     # A leftover server.pid (bind-mounted tmp/) would stop Puma from starting.
-    # bin/setup installs gems and packages, prepares the database, then runs bin/dev.
+    # bin/setup installs gems, packages, and Git hooks, prepares the database, then runs bin/dev.
     command: sh -c "rm -f tmp/pids/server.pid && bin/setup"
     depends_on:
       postgres:
