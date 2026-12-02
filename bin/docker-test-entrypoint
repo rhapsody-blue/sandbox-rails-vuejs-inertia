@@ -1,0 +1,12 @@
+#!/bin/sh -e
+
+# Entrypoint of the `test` Compose service: installs gems and packages,
+# prepares the test database, builds the frontend (system specs render real
+# pages), then runs RSpec with the given arguments.
+
+bundle install --quiet
+pnpm install --frozen-lockfile --silent
+bin/rails db:prepare
+bin/vite build
+
+exec bundle exec rspec "$@"

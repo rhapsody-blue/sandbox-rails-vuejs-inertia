@@ -1,0 +1,10 @@
+# esbuild (used by Vite) needs its install script to fetch its binary.
+allowBuilds:
+  esbuild: true
+
+# Added by `pnpm audit --fix`: patched versions of dev-only transitive
+# dependencies (@vue/test-utils > js-beautify). Remove when js-beautify updates.
+overrides:
+  glob@>=13.0.5 <=14.0.5: ^14.0.6
+  minimatch@>=7.0.0 <11.0.1: ^11.0.1
+  minimatch@>=7.4.0 <=11.0.7: ^11.0.8
