@@ -6,7 +6,7 @@ class TasksController < InertiaController
 
   def index
     render inertia: "Tasks/Index", props: {
-      tasks: Task.newest_first.map { |task| task_props(task) }
+      tasks: visible_tasks.newest_first.map { |task| task_props(task) }
     }
   end
 
@@ -28,7 +28,7 @@ class TasksController < InertiaController
   # Invalid forms redirect back with the errors (Inertia's validation flow).
   # The Vue form keeps the entered values and shows the messages.
   def create
-    task = Task.new(task_params)
+    task = Current.user.tasks.build(task_params)
 
     if task.save
       redirect_to task
@@ -51,8 +51,14 @@ class TasksController < InertiaController
   end
 
   private
+    # Tasks outside the user's scope raise RecordNotFound like missing ones,
+    # so other users' task IDs are not disclosed.
     def set_task
-      @task = Task.find(params.expect(:id))
+      @task = visible_tasks.find(params.expect(:id))
+    end
+
+    def visible_tasks
+      Task.visible_to(Current.user)
     end
 
     def task_params

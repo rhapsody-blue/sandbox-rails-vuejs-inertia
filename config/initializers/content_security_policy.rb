@@ -27,6 +27,8 @@ Rails.application.configure do
       policy.connect_src(*policy.connect_src, "http://#{vite}", "ws://#{vite}")
       # Vite injects CSS as <style> elements without a nonce while developing.
       policy.style_src(*policy.style_src, "http://#{vite}", :unsafe_inline)
+      # The Vite client polls for a restarted dev server from a blob: worker.
+      policy.worker_src :self, :blob
     end
   end
 

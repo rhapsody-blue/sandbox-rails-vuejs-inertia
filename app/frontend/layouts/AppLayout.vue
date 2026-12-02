@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { Link } from '@inertiajs/vue3'
+import { Link, usePage } from '@inertiajs/vue3'
 import { Check, ListTodo } from '@lucide/vue'
+import UserMenu from '@/components/layout/UserMenu.vue'
 import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
 import { tasksPath } from '@/lib/routes'
 
 // Persistent layout (see entrypoints/inertia.ts): the sidebar and the shared
 // confirmation dialog stay mounted across page visits.
+const page = usePage()
 </script>
 
 <template>
@@ -32,6 +34,8 @@ import { tasksPath } from '@/lib/routes'
           Tasks
         </Link>
       </nav>
+
+      <UserMenu v-if="page.props.currentUser" :user="page.props.currentUser" />
     </aside>
     <main class="min-h-screen md:ml-56">
       <slot />

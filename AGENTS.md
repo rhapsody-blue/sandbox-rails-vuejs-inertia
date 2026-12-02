@@ -6,14 +6,12 @@
 
 ## Project overview
 
-A task management demo with the same CRUD features and UI as `sandbox-rails-hotwire`, `sandbox-nextjs`, and `sandbox-bun-hono-react-router`. Rails owns routing, controllers, validation, and the database, as in `sandbox-rails-hotwire`; the pages are Vue 3 single-file components rendered through Inertia.js (no JSON API, no client-side router). Built with Vite (`vite_rails`), TypeScript, Tailwind CSS v4, and PostgreSQL.
-
-There is no authentication or authorization yet (see "Not implemented yet").
+A task management demo with the same CRUD features and UI as `sandbox-rails-hotwire`, `sandbox-nextjs`, and `sandbox-bun-hono-react-router`. Rails owns routing, controllers, validation, and the database, as in `sandbox-rails-hotwire`; the pages are Vue 3 single-file components rendered through Inertia.js (no JSON API, no client-side router). Built with Vite (`vite_rails`), TypeScript, Tailwind CSS v4, and PostgreSQL. Users sign in with an email address and password (Rails 8's authentication generator), and see only their own tasks unless they are admins.
 
 ## Runtime and dependencies
 
 - Ruby 4.0 (`.ruby-version`), Rails 8.1, Node.js 24, and pnpm 12 (`packageManager` in `package.json`, enabled through corepack). The host Ruby and Node.js are not used: run everything through Docker Compose (`docker compose run --rm app ...`).
-- Notable gems: `inertia_rails` (Inertia's Rails adapter), `vite_rails` (Vite integration), `lograge` (JSON request logs), and `rspec-rails`, `factory_bot_rails`, `capybara`, `selenium-webdriver` for tests.
+- Notable gems: `inertia_rails` (Inertia's Rails adapter), `vite_rails` (Vite integration), `bcrypt` (`has_secure_password`), `lograge` (JSON request logs), and `rspec-rails`, `factory_bot_rails`, `capybara`, `selenium-webdriver` for tests.
 - Notable packages: `@inertiajs/vue3` with `@inertiajs/vite` (page resolution), `vue`, `@lucide/vue` (icons), `tailwindcss` with `@tailwindcss/vite`; ESLint, Prettier, `vue-tsc`, Vitest, and `@vue/test-utils` for development.
 - Gems live in the `bundle` named volume; `node_modules` and pnpm's store live in the `node_modules` and `pnpm_store` volumes, so Linux binaries (esbuild, rollup) never mix with the host's. After editing the `Gemfile` run `docker compose run --rm app bundle install`; add packages with `docker compose run --rm app pnpm add <package>`.
 - `pnpm-workspace.yaml` allows esbuild's install script and holds `overrides` added by `pnpm audit --fix` for dev-only transitive dependencies of `@vue/test-utils`.
@@ -24,13 +22,13 @@ There is no authentication or authorization yet (see "Not implemented yet").
 
 ### Rails side
 
-- **Routes** (`config/routes.rb`): `root "tasks#index"`, `resources :tasks, except: :index` (new, show, edit, create, update, destroy), `/up` (health check), and `/:code` for error pages. `app/frontend/lib/routes.ts` mirrors the paths the pages use; update both together.
+- **Routes** (`config/routes.rb`): `root "tasks#index"`, `resources :tasks, except: :index` (new, show, edit, create, update, destroy), `resource :session, only: %i[new create destroy]` (log in / log out), `/up` (health check), and `/:code` for error pages. `app/frontend/lib/routes.ts` mirrors the paths the pages use; update both together.
 - **`app/models/task.rb`**:
   - `status` and `priority` are string-backed enums whose stored values are upper case (`TODO`, `IN_PROGRESS`, `DONE` / `LOW`, `MEDIUM`, `HIGH`) to match the other sandboxes. `validate: true` turns an unknown value into a validation error instead of an exception.
   - `priority` and `due_date` exist in the schema but are not shown or permitted in the UI.
   - `normalizes` strips the title and turns a blank description into `nil`.
   - `Task.human_status` and `Task.status_options` give the localized status labels, so `config/locales/en.yml` stays the single source of the labels shown in Vue.
-- **`app/controllers/inertia_controller.rb`**: base class of every controller that renders Inertia pages. Put shared props (`inertia_share`) here. `inertia_errors(record)` turns validation errors into `{ "title" => ["Title is required"] }` (full messages, an array per attribute).
+- **`app/controllers/inertia_controller.rb`**: base class of every controller that renders Inertia pages. Put shared props (`inertia_share`) here; it shares `currentUser` (see Authentication). `inertia_errors(record)` turns validation errors into `{ "title" => ["Title is required"] }` (full messages, an array per attribute).
 - **`app/controllers/tasks_controller.rb`**:
   - Each action renders a page with `render inertia: "Tasks/Show", props: { ... }`. Component names are explicit and match `app/frontend/pages/<Name>.vue`.
   - `task_props` is the only place that serializes a task. Its keys are camelCase because they are read by TypeScript; `app/frontend/types/task.ts` mirrors it by hand. Keep both in sync.
@@ -38,22 +36,58 @@ There is no authentication or authorization yet (see "Not implemented yet").
   - Invalid forms follow Inertia's validation flow: `redirect_to new_task_path, inertia: { errors: inertia_errors(task) }`. The errors travel in the session to the next page's `errors` prop; the form keeps the entered values because Inertia preserves component state on non-GET visits.
   - `destroy` redirects with `303 See Other`. `inertia_rails` also turns redirects after PATCH/PUT/DELETE into 303 for Inertia requests.
   - `ActiveRecord::RecordNotFound` (unknown, malformed, or already deleted IDs) renders `Tasks/NotFound` with 404 ("Task not found.").
-- **`app/controllers/errors_controller.rb`**: `config.exceptions_app = routes` sends errors here. A 404 renders `Errors/NotFound` (no sidebar). Other errors render `Errors/Error` with `retryPath` for GET requests. It forces the HTML format and must not query the database. It works for Inertia visits too, because the response is an Inertia page.
+- **`app/controllers/errors_controller.rb`**: `config.exceptions_app = routes` sends errors here. A 404 renders `Errors/NotFound` (no sidebar). Other errors render `Errors/Error` with `retryPath` for GET requests. It allows unauthenticated access, forces the HTML format, and must not query the database. It works for Inertia visits too, because the response is an Inertia page.
 - **`app/views/layouts/application.html.erb`** is the only ERB view: the `<head>` (Inertia's `<title>`, CSP nonce meta tag, Vite tags) and the body where `inertia_rails` renders `<script data-page="app" type="application/json">` and `<div id="app">`.
-- **`config/initializers/inertia_rails.rb`**: the generator's settings, except `encrypt_history = false` (see Security).
+- **`config/initializers/inertia_rails.rb`**: the generator's settings (including `encrypt_history = true`, see Security).
 - **I18n** (`config/locales/en.yml`): attribute names, status labels, and validation messages ("Title is required", "Title must be 200 characters or less", ...). Missing translations raise in development and test.
 
 ### Vue side (`app/frontend/`)
 
-- `entrypoints/inertia.ts` boots the app: pages are resolved from `pages/` by `@inertiajs/vite`, every page except `Errors/NotFound` gets the persistent `layouts/AppLayout.vue`, page titles become `"<title> | Task Manager"`, and the progress bar is configured. `entrypoints/application.css` is the Tailwind entry point.
-- `pages/Tasks/` (Index, Show, New, Edit, NotFound) and `pages/Errors/` (NotFound, Error) are the Inertia pages. Each sets its `<title>` with `<Head>`; the list uses `<Head title="" />` so the title falls back to "Task Manager".
-- `layouts/AppLayout.vue` holds the sidebar and the shared `ConfirmDialog`. Being a persistent layout, it stays mounted across visits.
+- `entrypoints/inertia.ts` boots the app: pages are resolved from `pages/` by `@inertiajs/vite`, every page except `Sessions/New` and `Errors/NotFound` gets the persistent `layouts/AppLayout.vue`, page titles become `"<title> | Task Manager"`, and the progress bar is configured. `entrypoints/application.css` is the Tailwind entry point.
+- `pages/Tasks/` (Index, Show, New, Edit, NotFound), `pages/Sessions/New.vue` (login), and `pages/Errors/` (NotFound, Error) are the Inertia pages. Each sets its `<title>` with `<Head>`; the list uses `<Head title="" />` so the title falls back to "Task Manager".
+- `layouts/AppLayout.vue` holds the sidebar (with `components/layout/UserMenu.vue` when `currentUser` is shared) and the shared `ConfirmDialog`. Being a persistent layout, it stays mounted across visits.
 - `components/tasks/`: `TaskForm` (shared by New and Edit; the status select appears only when editing), `TaskRow`, `StatusBadge`, `DeleteTaskButton`.
-- `components/layout/` (`PageContent`, `BackLink`, `PageHeader`) and `components/ui/` (`AlertMessage`, `ConfirmDialog`) correspond to the shared partials of `sandbox-rails-hotwire`.
+- `components/layout/` (`PageContent`, `BackLink`, `PageHeader`, `UserMenu`) and `components/ui/` (`AlertMessage`, `ConfirmDialog`) correspond to the shared partials of `sandbox-rails-hotwire`.
 - `lib/ui.ts` holds the Tailwind class sets for buttons, fields, and cards, ported by hand from `UiHelper` in `sandbox-rails-hotwire` (no shadcn-vue, cva, or tailwind-merge). Use `buttonClasses({ variant, size })`, `fieldClasses(extra)`, and `cardClasses(extra)`.
 - `lib/confirm.ts`: `confirm({ message, title?, confirmLabel? })` returns a promise and opens the shared `<dialog id="confirm-dialog">` (`components/ui/ConfirmDialog.vue`). It replaces `window.confirm`.
 - `lib/routes.ts` (paths) and `types/` (`task.ts` for the props, `index.ts`/`globals.d.ts` for Inertia's shared props and error types).
 - Use `<Link>` and `router` from `@inertiajs/vue3` for navigation and mutations, never `fetch` or a plain `<a>` (except the error page's Retry link, which deliberately reloads the whole page).
+
+## Authentication and authorization
+
+### Authentication (Rails 8 authentication generator)
+
+- Generated by `bin/rails generate authentication`. The generated pieces are kept close to the original so they stay recognizable:
+  - `User` (`has_secure_password`) and `Session` models.
+  - `Current` (`Current.session`, `Current.user`).
+  - `app/controllers/concerns/authentication.rb`, included in `ApplicationController`.
+  - `SessionsController`.
+  - `ApplicationCable::Connection`.
+- Every controller requires a signed-in user by default. Opt out with `allow_unauthenticated_access` (used by `SessionsController#new/create` and `ErrorsController`).
+- Signing in creates a `sessions` row and stores its ID in a signed, permanent, `httponly`, `SameSite=Lax` cookie. Logging out destroys the row, so a session can be revoked by deleting it.
+- A signed-out request is redirected to `/session/new`. Inertia visits follow the redirect and show the login page.
+- After signing in, the original URL is restored (`return_to_after_authenticating`). Unlike the generated code, only GET (and HEAD) URLs are remembered, because returning with GET to the POST/PATCH URL of an Inertia form submitted from an expired session would 404.
+- Login attempts are rate limited: 10 per 3 minutes per IP (`rate_limit`, stored in `Rails.cache`). Development uses `:null_store` unless `bin/rails dev:cache` is on, so the limit only applies in test (`:memory_store`, cleared before each example) and production (Solid Cache).
+- Changes from the generated code:
+  - **Password reset removed.** The generator's `PasswordsController`, its mailer, and its views are deleted, because there is no mail delivery.
+  - **No sign-up page.** Create users with `db/seeds.rb`, the console, or `User.create!`.
+  - **Inertia login page.** `SessionsController` inherits from `InertiaController` and renders `Sessions/New` (no sidebar). Visiting it while signed in redirects to `/`.
+  - **Failures as flash.** Wrong credentials and the rate limit redirect back with `flash[:alert]`, which `inertia_rails` passes to the page as `page.flash.alert` (`flash_keys` defaults to `notice` and `alert`). The form keeps the email address and clears the password.
+  - **Logout clears history.** `destroy` redirects with `inertia: { clear_history: true }` (see Security).
+- `User` adds:
+  - `role`: a string enum `user` / `admin` with a CHECK constraint.
+  - Email normalization (strip and downcase), plus format and uniqueness validation.
+  - A minimum password length of 8 (bcrypt's 72-byte maximum comes from `has_secure_password`).
+- `InertiaController` shares `currentUser` (`{ emailAddress, admin }` or `nil`) with every page, typed as `SharedProps` in `app/frontend/types/index.ts`. It reads `Current.user`, which `require_authentication` sets, instead of the cookie, so pages that skip authentication never query the database.
+- Development users from `db/seeds.rb` are `alice@example.com` and `bob@example.com`, both with the password `password` (local development only).
+
+### Authorization (scopes)
+
+- `Task.visible_to(user)` is the single authorization rule: admins get every task; everyone else only `where(owner: user)`.
+- `TasksController` loads every task through `Task.visible_to(Current.user)`. A task outside that scope raises `RecordNotFound` and renders "Task not found." (404), exactly like a missing task, so other users' task IDs are not disclosed. Admins can view, edit, and delete every task.
+- New tasks are built with `Current.user.tasks.build`; `owner_id` is never a permitted parameter.
+- Grant or revoke the admin role with `bin/rails "users:grant_admin[EMAIL]"` / `bin/rails "users:revoke_admin[EMAIL]"` (`lib/tasks/users.rake`). The role is read from the database on every request, so the change applies on the next request without signing in again.
+- The sidebar shows "Signed in as EMAIL", "(admin)" for admins, and the Log out button.
 
 ## Frontend conventions
 
@@ -75,6 +109,7 @@ There is no authentication or authorization yet (see "Not implemented yet").
 - `vite.config.ts` adds a small plugin after `vite-plugin-ruby` so the dev server listens on `0.0.0.0` inside the container, while asset URLs keep using `localhost`.
 - Test builds go to `public/vite-test` (`autoBuild` rebuilds when sources change); the `test` service runs `bin/vite build` first. Production builds go to `public/vite` during `assets:precompile`.
 - `vitest.config.ts` is separate from `vite.config.ts` so component tests run without Rails; it defines the `@` alias itself.
+- Gotcha: when `vite.config.ts` changes (Prettier rewriting it counts), Vite restarts itself without `vite_ruby`'s settings, moves to port 5173, and the pages go blank. Run `docker compose restart app`.
 
 ## Logging
 
@@ -91,9 +126,10 @@ There is no authentication or authorization yet (see "Not implemented yet").
   - Vite's script and stylesheet tags get the nonce automatically (`content_security_policy_nonce_auto`).
   - Inertia injects `<style>` elements (progress bar, error dialog); `entrypoints/inertia.ts` passes it the nonce from `<meta name="csp-nonce">`.
   - The initial page data is a non-executable `<script type="application/json">`, which CSP does not block.
-  - Development only: the Vite dev server origin is allowed for scripts, styles, and its WebSocket, and `style-src` allows `'unsafe-inline'` without a nonce because Vite injects CSS as `<style>` elements.
+  - Development only: the Vite dev server origin is allowed for scripts, styles, and its WebSocket, `style-src` allows `'unsafe-inline'` without a nonce because Vite injects CSS as `<style>` elements, and `worker-src` allows `blob:` for the Vite client's reconnect worker.
 - CSRF: `inertia_rails` sets the `XSRF-TOKEN` cookie and accepts Inertia's `X-XSRF-TOKEN` header; nothing to do in the Vue code.
-- History encryption (`encrypt_history`) is off: it needs `crypto.subtle`, which the Selenium browser reaching the test server by IP over plain HTTP does not have, and nothing private is kept in history yet. Reconsider it together with authentication.
+- History encryption (`encrypt_history = true`): Inertia keeps each page's props in browser history, encrypted with a per-session key. Logout sends `clearHistory`, which drops the key, so Back after logout cannot show the previous user's tasks (Inertia reloads the page from the server instead, which redirects to the login page).
+  - It needs `crypto.subtle`, which browsers offer only in a secure context (HTTPS or `localhost`). The Selenium browser reaches the test server by IP over plain HTTP, so `spec/support/capybara.rb` starts Chrome with `--unsafely-treat-insecure-origin-as-secure` for that origin.
 - Vue escapes interpolated text. Never use `v-html` with user data.
 - Rails' default security headers (`X-Frame-Options`, `X-Content-Type-Options`, ...) and parameter filtering (`config/initializers/filter_parameter_logging.rb`) are kept.
 
@@ -102,17 +138,21 @@ There is no authentication or authorization yet (see "Not implemented yet").
 - PostgreSQL 17 (Compose service `postgres`, host port 5435). `config/database.yml` reads `DB_HOST`, `DB_PORT`, `DB_USERNAME`, and `DB_PASSWORD`. The development and test databases are `sandbox_rails_vuejs_inertia_development` and `sandbox_rails_vuejs_inertia_test`.
 - New tables use UUID primary keys (`config.generators.orm ... primary_key_type: :uuid`, `gen_random_uuid()`).
 - `tasks` has CHECK constraints for `status`, `priority`, and title length, mirroring the model validations. Keep both in sync.
+- `users` (unique `email_address`, `role` CHECK constraint) and `sessions` come from the authentication generator. `tasks.owner_id` is a required foreign key to `users`.
+- The `AddOwnerToTasks` migration stops if `tasks` already has rows, because only development data existed when ownership was added. Recreate the development database with `bin/rails db:reset` (it also seeds the users).
+- Gotcha: `bin/rails db:create` in development also creates the test database, and the next `db:prepare` in test then loads `db/seeds.rb` into it. If specs see seed tasks, recreate it with `docker compose run --rm --entrypoint sh test -c "bin/rails db:drop db:create db:schema:load"`.
 - `db/schema.rb` is the source of truth. Solid Cache, Solid Queue, and Solid Cable have their own schemas (`db/*_schema.rb`) and are used only in production.
 
 ## Testing
 
 - **RSpec** (`spec/`), FactoryBot (`spec/factories/`), and Capybara. Support files live in `spec/support/` and are all loaded by `rails_helper.rb`. Spec types are inferred from the directory. Run with `docker compose run --rm test [rspec args]`.
   - Request specs use `inertia_rails/rspec`: `expect_inertia.to render_component("Tasks/Show")` and `inertia.props`. Top-level props accept symbols, but nested hashes have string keys (`inertia.props[:task]["title"]`).
-  - To follow a validation redirect, call `follow_redirect!` and check `inertia.props[:errors]`.
+  - To follow a validation redirect, call `follow_redirect!` and check `inertia.props[:errors]`. Flash messages are checked with `expect_inertia.to have_flash(alert: "...")`.
+  - Sign in with `sign_in(user)` (`spec/support/authentication.rb`). It posts to `/session` in request specs and fills in the login form in system specs. Factory users have the password `password`, and `create(:user, :admin)` creates an admin. The task factory creates its own owner, so pass `owner: user` for tasks the signed-in user should see.
   - System specs (`spec/system/`) are ported from `sandbox-rails-hotwire` with the same texts and selectors. In Compose they drive the `selenium` service's Chromium (`SELENIUM_REMOTE_URL`). The Capybara server listens on `0.0.0.0:3100` and is addressed by the test container's IP. They need a Vite build (`bin/docker-test-entrypoint` runs it).
   - `Capybara.enable_aria_label = true`, so icon buttons are found by their `aria-label` (e.g. `click_on "Delete Remove me"`). The confirmation dialog is `find("#confirm-dialog[open]")`.
   - The test environment sets `consider_all_requests_local = false`, so specs see the app's error pages. To test the 500 page, stub `Rails.application.env_config` with `"action_dispatch.show_exceptions" => :all` (see `spec/requests/errors_spec.rb`).
-- **Vitest** (`app/frontend/**/*.test.ts`, jsdom, `@vue/test-utils`) keeps to a minimum: `lib/ui.ts`, `StatusBadge`, and `TaskForm`. Page behavior is covered by the system specs. Run with `docker compose run --rm app pnpm test:run`.
+- **Vitest** (`app/frontend/**/*.test.ts`, jsdom, `@vue/test-utils`) keeps to a minimum: `lib/ui.ts`, `StatusBadge`, `TaskForm`, and `UserMenu`. Page behavior is covered by the system specs. Run with `docker compose run --rm app pnpm test:run`.
 
 ## Code quality
 
@@ -122,6 +162,7 @@ There is no authentication or authorization yet (see "Not implemented yet").
 
 ## Not implemented yet
 
-- Authentication and authorization (planned: Rails 8's authentication generator and `Task.visible_to`, as in `sandbox-rails-hotwire`; share the current user from `InertiaController` with `inertia_share`).
+- Sign-up, password reset, and password change (removed or not generated; see Authentication).
+- Session expiry: sessions last until logout (the generator's permanent cookie).
 - Dev container and Git hooks (lefthook).
 - SSR (not planned).

@@ -1,10 +1,14 @@
 require "rails_helper"
 
 RSpec.describe "Tasks" do
+  let(:user) { create(:user) }
+
+  before { sign_in user }
+
   describe "GET /" do
     it "renders the list with tasks newest first" do
-      create(:task, title: "Older", created_at: 2.days.ago)
-      create(:task, title: "Newer", created_at: 1.day.ago)
+      create(:task, owner: user, title: "Older", created_at: 2.days.ago)
+      create(:task, owner: user, title: "Newer", created_at: 1.day.ago)
 
       get root_path
 
@@ -14,7 +18,7 @@ RSpec.describe "Tasks" do
     end
 
     it "sends each task in the shape the pages expect" do
-      task = create(:task, title: "Shape", description: nil, status: :in_progress)
+      task = create(:task, owner: user, title: "Shape", description: nil, status: :in_progress)
 
       get root_path
 
@@ -34,7 +38,7 @@ RSpec.describe "Tasks" do
 
   describe "GET /tasks/:id" do
     it "renders the task" do
-      task = create(:task, title: "Visible task", status: :done)
+      task = create(:task, owner: user, title: "Visible task", status: :done)
 
       get task_path(task)
 
@@ -59,7 +63,7 @@ RSpec.describe "Tasks" do
 
   describe "GET /tasks/:id/edit" do
     it "renders the form with the status options" do
-      task = create(:task)
+      task = create(:task, owner: user)
 
       get edit_task_path(task)
 
@@ -104,7 +108,7 @@ RSpec.describe "Tasks" do
   end
 
   describe "PATCH /tasks/:id" do
-    let(:task) { create(:task, title: "Before") }
+    let(:task) { create(:task, owner: user, title: "Before") }
 
     it "updates the title and status" do
       patch task_path(task), params: { task: { title: "After", status: "in_progress" } }
@@ -146,7 +150,7 @@ RSpec.describe "Tasks" do
 
   describe "DELETE /tasks/:id" do
     it "deletes the task and redirects to the list with 303" do
-      task = create(:task)
+      task = create(:task, owner: user)
 
       expect { delete task_path(task) }.to change(Task, :count).by(-1)
       expect(response).to redirect_to(root_path)

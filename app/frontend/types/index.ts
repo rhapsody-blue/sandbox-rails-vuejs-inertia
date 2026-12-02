@@ -1,7 +1,16 @@
+// Rails flash messages exposed to the pages (inertia_rails flash_keys).
 export type FlashData = {
   notice?: string
   alert?: string
 }
 
-// Props shared with every page (InertiaController). None yet.
-export type SharedProps = Record<string, never>
+// Mirrors InertiaController's inertia_share.
+export type CurrentUser = {
+  emailAddress: string
+  admin: boolean
+}
+
+// Props shared with every page.
+export type SharedProps = {
+  currentUser: CurrentUser | null
+}

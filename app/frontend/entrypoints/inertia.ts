@@ -3,8 +3,8 @@ import AppLayout from '@/layouts/AppLayout.vue'
 
 const APP_NAME = 'Task Manager'
 
-// Pages without the sidebar (the global "Page not found").
-const PAGES_WITHOUT_LAYOUT = new Set(['Errors/NotFound'])
+// Pages without the sidebar (the login page and the global "Page not found").
+const PAGES_WITHOUT_LAYOUT = new Set(['Sessions/New', 'Errors/NotFound'])
 
 createInertiaApp({
   // Resolved by @inertiajs/vite: app/frontend/pages/<Name>.vue
