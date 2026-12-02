@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="en" class="h-full antialiased">
+  <head>
+    <meta charset="utf-8">
+    <%= inertia_meta_tags(default_title: "Task Manager") %>
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="description" content="Create and manage tasks with status, descriptions, and editing tools.">
+    <meta name="theme-color" content="#f8f8fc">
+    <%= csrf_meta_tags %>
+    <%= csp_meta_tag %>
+    <link rel="icon" href="/icon.svg" type="image/svg+xml">
+    <%= vite_stylesheet_tag "application" %>
+    <%= vite_client_tag %>
+    <%= vite_typescript_tag "inertia" %>
+  </head>
+
+  <body class="min-h-full">
+    <%= yield %>
+  </body>
+</html>

@@ -1,0 +1,3 @@
+# Prettier formats only the frontend and the JS/TS config files (see the
+# format scripts in package.json); lockfiles are generated.
+/pnpm-lock.yaml

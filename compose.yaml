@@ -1,0 +1,91 @@
+x-app-common: &app-common
+  build:
+    context: .
+    dockerfile: Dockerfile.dev
+  volumes:
+    - .:/rails
+    - bundle:/usr/local/bundle
+    # node_modules stays in a volume so Linux binaries (esbuild, rollup) never
+    # mix with the host's, and pnpm's store survives container restarts.
+    - node_modules:/rails/node_modules
+    - pnpm_store:/pnpm/store
+  environment: &app-env
+    DB_HOST: postgres
+    DB_USERNAME: user
+    DB_PASSWORD: password
+    LOG_LEVEL: ${LOG_LEVEL:-}
+  stdin_open: true
+  tty: true
+
+services:
+  app:
+    <<: *app-common
+    container_name: sandbox-rails-vuejs-inertia-app
+    ports:
+      # Host ports 3003 and 3036 avoid clashing with the other sandboxes
+      # (3000-3002, 5173, 6006). Puma listens on 3000 inside the container;
+      # the Vite dev server (3036) is reached directly by the browser.
+      - "3003:3000"
+      - "3036:3036"
+    # A leftover server.pid (bind-mounted tmp/) would stop Puma from starting.
+    # bin/setup installs gems and packages, prepares the database, then runs bin/dev.
+    command: sh -c "rm -f tmp/pids/server.pid && bin/setup"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # Runs RSpec against the test database. System specs drive the `selenium`
+  # Chromium over the Compose network.
+  # Usage: docker compose run --rm test [rspec args]
+  test:
+    <<: *app-common
+    environment:
+      <<: *app-env
+      RAILS_ENV: test
+      SELENIUM_REMOTE_URL: http://selenium:4444
+    entrypoint: ["bin/docker-test-entrypoint"]
+    command: []
+    depends_on:
+      postgres:
+        condition: service_healthy
+      selenium:
+        condition: service_healthy
+    profiles:
+      - test
+
+  postgres:
+    image: postgres:17-alpine
+    container_name: sandbox-rails-vuejs-inertia-postgres
+    ports:
+      # Host port 5435 avoids clashing with the other sandboxes (5432-5434).
+      # Containers still connect to postgres:5432 over the Compose network.
+      - "5435:5432"
+    environment:
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: password
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U user"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+  # Headless Chromium for system specs. Only started with the "test" profile
+  # or as a dependency of the test service.
+  selenium:
+    image: selenium/standalone-chromium:latest
+    shm_size: 2gb
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:4444/status | grep -q '\"ready\": true'"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+    profiles:
+      - test
+
+volumes:
+  bundle:
+  node_modules:
+  pnpm_store:
+  postgres_data:
